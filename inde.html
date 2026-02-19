@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>Universal AI Chat — Gemini-style (Zero-build)</title>
+
+  <!-- Tailwind CSS (CDN) -->
+  <script>
+    // Tailwind CDN config before loading tailwind script
+    window.tailwind = {
+      config: {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            colors: {
+              geminiBg: '#f6f7f9',
+              geminiCard: '#ffffff',
+              geminiAccent: '#0f172a'
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Marked.js for Markdown rendering -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+  <!-- highlight.js for code block highlighting -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github.min.css"/>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+
+  <style>
+    /* Minimal additional styling to ensure layout correctness and mobile safe-area support */
+    :root {
+      --bg-light: #f6f7f9;
+      --card-light: #ffffff;
+      --text-light: #0f172a;
+      --muted-light: #6b7280;
+      --accent: #0ea5a4;
+    }
+    .dark {
+      --bg: #0b1220;
+      --card: #071026;
+      --text: #e6eef8;
+      --muted: #9aa9bd;
+    }
+    body {
+      background: var(--bg-light);
+      color: var(--text-light);
+      -webkit-font-smoothing:antialiased;
+      -moz-osx-font-smoothing:grayscale;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    .dark body {
+      background: var(--bg);
+      color: var(--text);
+    }
+    /* loader styling (visible until JS hides it) */
+    #loading {
+      position:fixed;
+      inset:0;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      background:var(--bg-light);
+      color:var(--text-light);
+      z-index:60;
+      font-weight:600;
+    }
+    .dark #loading {
+      background:var(--bg);
+      color:var(--text);
+    }
+    /* Keep input visible above mobile keyboards */
+    .input-safe {
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    /* Simple transition for sidebar */
+    .sidebar-slide-enter {
+      transform: translateX(-100%);
+    }
+    .sidebar-slide-enter-active {
+      transform: translateX(0);
+      transition: transform .25s ease-out;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex antialiased">
+
+  <!-- Loader (fallback to prevent blank page on GitHub Pages) -->
+  <div id="loading">Loading App...</div>
+
+  <!-- App container -->
+  <div id="app" class="w-full min-h-screen hidden">
+    <div class="min-h-screen flex">
+      <!-- Sidebar -->
+      <aside id="sidebar" class="w-80 bg-white dark:bg-[#071026] border-r border-gray-200 dark:border-[#112033] hidden md:flex flex-col">
+        <div class="p-4 flex items-center justify-between">
+          <div class="text-lg font-semibold">Universal AI</div>
+          <div class="flex items-center gap-2">
+            <button id="newChatBtn" class="px-3 py-1 bg-slate-100 dark:bg-[#0b1624] rounded text-sm">+ New</button>
+            <button id="settingsBtn" title="Settings" class="p-1 rounded hover:bg-gray-100 dark:hover:bg-[#0b1624]">
+              ⚙️
+            </button>
+          </div>
+        </div>
+        <div class="flex-1 overflow-auto" id="chatsList" aria-label="Chats list"></div>
+        <div class="p-3 border-t border-gray-100 dark:border-[#112033] text-sm text-gray-500 dark:text-[#9aa9bd]">
+          <div>Model: <span id="currentModelLabel"></span></div>
+        </div>
+      </aside>
+
+      <!-- Mobile topbar -->
+      <div id="mobileTop" class="md:hidden w-full bg-white dark:bg-[#071026] border-b border-gray-200 dark:border-[#112033] flex items-center justify-between px-3 py-2">
+        <div class="flex items-center gap-2">
+          <button id="mobileMenuBtn" class="p-2 rounded bg-gray-100 dark:bg-[#071a2b]">☰</button>
+          <div class="font-semibold">Universal AI</div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="mobileSettingsBtn" class="p-2 rounded">⚙️</button>
+          <button id="darkToggleMobile" class="p-2 rounded">🌓</button>
+        </div>
+      </div>
+
+      <!-- Mobile Sidebar overlay -->
+      <div id="mobileSidebar" class="fixed inset-0 z-40 md:hidden hidden">
+        <div id="mobileSidebarBg" class="absolute inset-0 bg-black/40"></div>
+        <div class="absolute left-0 top-0 bottom-0 w-72 bg-white dark:bg-[#071026] border-r border-gray-200 dark:border-[#112033] p-3 overflow-auto">
+          <div class="flex items-center justify-between mb-3">
+            <div class="font-semibold">Chats</div>
+            <button id="mobileCloseSidebar" class="p-1">✖</button>
+          </div>
+          <div class="mb-2">
+            <button id="mobileNewChat" class="w-full py-2 bg-slate-100 dark:bg-[#071a2b] rounded">+ New Chat</button>
+          </div>
+          <div id="mobileChatsList" class="space-y-2 overflow-auto"></div>
+        </div>
+      </div>
+
+      <!-- Main area -->
+      <main class="flex-1 flex flex-col bg-[var(--bg-light)] dark:bg-[var(--bg)]">
+        <div id="mainHeader" class="hidden md:flex items-center justify-between p-4 border-b border-gray-100 dark:border-[#112033]">
+          <div class="flex items-center gap-3">
+            <button id="backToSidebar" class="hidden md:inline-block p-2 rounded">📚</button>
+            <div>
+              <div id="chatTitle" class="font-semibold text-lg">New Chat</div>
+              <div id="chatSub" class="text-sm text-gray-500 dark:text-[#9aa9bd]">system prompt: <span id="sysPreview">—</span></div>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="renameChatBtn" class="px-2 py-1 text-sm rounded hover:bg-gray-100 dark:hover:bg-[#071a2b]">Rename</button>
+            <button id="deleteChatBtn" class="px-2 py-1 text-sm rounded hover:bg-gray-100 dark:hover:bg-[#071a2b]">Delete</button>
+            <button id="darkToggle" class="px-2 py-1 text-sm rounded">Dark</button>
+          </div>
+        </div>
+
+        <!-- Messages container -->
+        <section id="messagesWrapper" class="flex-1 overflow-auto p-4 space-y-4">
+          <!-- messages will be appended here -->
+        </section>
+
+        <!-- Bottom input (sticky/fixed safe) -->
+        <div class="w-full bg-white dark:bg-[#071026] border-t border-gray-100 dark:border-[#112033] input-safe" style="position:sticky; bottom:0; z-index:50">
+          <div class="max-w-[900px] mx-auto px-3 py-3 flex items-end gap-3">
+            <textarea id="messageInput" rows="1" placeholder="Type a message..." class="flex-1 resize-none p-3 rounded-lg border border-gray-200 dark:border-[#0b2132] bg-white dark:bg-[#071a16] focus:outline-none" style="min-height:44px"></textarea>
+            <button id="sendBtn" class="px-4 py-2 rounded-lg bg-sky-600 text-white">Send</button>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="fixed inset-0 z-50 hidden items-center justify-center">
+    <div class="absolute inset-0 bg-black/40"></div>
+    <div class="relative w-full max-w-2xl bg-white dark:bg-[#071026] rounded-lg p-6 z-10">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-semibold">Settings</h3>
+        <button id="closeSettings" class="p-1">✖</button>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label class="block text-sm mb-1">OpenRouter API Key</label>
+          <input id="apiKeyInput" type="password" class="w-full p-2 rounded border" placeholder="sk-..." />
+        </div>
+        <div>
+          <label class="block text-sm mb-1">Model name</label>
+          <input id="modelInput" type="text" class="w-full p-2 rounded border" placeholder="deepseek/deepseek-r1:free" />
+        </div>
+        <div>
+          <label class="block text-sm mb-1">Global System Prompt (optional)</label>
+          <textarea id="globalSystemPrompt" rows="3" class="w-full p-2 rounded border" placeholder="You are a helpful assistant..."></textarea>
+        </div>
+        <div class="flex items-center gap-3">
+          <button id="saveSettingsBtn" class="px-4 py-2 bg-sky-600 text-white rounded">Save</button>
+          <button id="clearKeyBtn" class="px-4 py-2 bg-gray-100 rounded">Clear API Key</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Rename Modal -->
+  <div id="renameModal" class="fixed inset-0 z-40 hidden items-center justify-center">
+    <div class="absolute inset-0 bg-black/30"></div>
+    <div class="relative w-full max-w-md bg-white dark:bg-[#071026] rounded-lg p-4 z-10">
+      <h4 class="font-semibold mb-2">Rename Chat</h4>
+      <input id="renameInput" class="w-full p-2 border rounded mb-3" />
+      <div class="flex gap-2 justify-end">
+        <button id="renameCancel" class="px-3 py-1 rounded">Cancel</button>
+        <button id="renameSave" class="px-3 py-1 bg-sky-600 text-white rounded">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Templates (hidden) -->
+  <template id="chatItemTemplate">
+    <div class="p-3 rounded hover:bg-gray-50 dark:hover:bg-[#071a2b] cursor-pointer flex items-start gap-3">
+      <div class="flex-1 min-w-0">
+        <div class="text-sm font-medium truncate"></div>
+        <div class="text-xs text-gray-500 dark:text-[#9aa9bd] truncate"></div>
+      </div>
+      <div class="text-xs text-gray-400">…</div>
+    </div>
+  </template>
+
+  <template id="messageTemplate">
+    <div class="max-w-[85%] break-words">
+      <div class="text-sm"></div>
+    </div>
+  </template>
+
+  <!-- All scripts at the very end of body (app script last). Hide loader only after JS initializes -->
+  <script>
+    /*************************************************************************
+     * Universal AI Chat (Vanilla JS) - Single File App
+     * - Zero-build (single index.html)
+     * - Uses OpenRouter streaming endpoint
+     * - Saves settings & chats to localStorage
+     * - Defensive checks and mobile-first layout
+     *************************************************************************/
+
+    (function () {
+      'use strict';
+      // Defensive utility helpers
+      const $ = (sel, root = document) => root.querySelector(sel);
+      const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+      const safeParse = (s, fallback) => { try { return JSON.parse(s); } catch (e) { return fallback; } };
+
+      // IDs & elements
+      const loadingEl = document.getElementById('loading');
+      const appEl = document.getElementById('app');
+      const sidebarEl = document.getElementById('sidebar');
+      const chatsList = document.getElementById('chatsList');
+      const mobileChatsList = document.getElementById('mobileChatsList');
+      const messagesWrapper = document.getElementById('messagesWrapper');
+      const messageInput = document.getElementById('messageInput');
+      const sendBtn = document.getElementById('sendBtn');
+      const newChatBtn = document.getElementById('newChatBtn');
+      const modelLabel = document.getElementById('currentModelLabel');
+      const settingsBtn = document.getElementById('settingsBtn');
+      const settingsModal = document.getElementById('settingsModal');
+      const apiKeyInput = document.getElementById('apiKeyInput');
+      const modelInput = document.getElementById('modelInput');
+      const saveSettingsBtn = document.getElementById('saveSettingsBtn');
+      const closeSettings = document.getElementById('closeSettings');
+      const clearKeyBtn = document.getElementById('clearKeyBtn');
+      const chatTitle = document.getElementById('chatTitle');
+      const chatSub = document.getElementById('chatSub');
+      const sysPreview = document.getElementById('sysPreview');
+      const renameChatBtn = document.getElementById('renameChatBtn');
+      const deleteChatBtn = document.getElementById('deleteChatBtn');
+      const renameModal = document.getElementById('renameModal');
+      const renameInput = document.getElementById('renameInput');
+      const renameSave = document.getElementById('renameSave');
+      const renameCancel = document.getElementById('renameCancel');
+      const mobileMenuBtn = document.getElementById('mobileMenuBtn');
+      const mobileSidebar = document.getElementById('mobileSidebar');
+      const mobileCloseSidebar = document.getElementById('mobileCloseSidebar');
+      const mobileNewChat = document.getElementById('mobileNewChat');
+      const mobileMenuCloseBg = document.getElementById('mobileSidebarBg');
+      const settingsGlobalPrompt = document.getElementById('globalSystemPrompt');
+      const mobileSettingsBtn = document.getElementById('mobileSettingsBtn');
+      const mobileTop = document.getElementById('mobileTop');
+      const darkToggle = document.getElementById('darkToggle');
+      const darkToggleMobile = document.getElementById('darkToggleMobile');
+      const messagesWrapperContainer = messagesWrapper;
+
+      // Templates
+      const chatItemTemplate = document.getElementById('chatItemTemplate');
+      const messageTemplate = document.getElementById('messageTemplate');
+
+      // Storage keys
+      const STORAGE_KEYS = {
+        API_KEY: 'ur_api_key',
+        MODEL: 'ur_model',
+        CHATS: 'ur_chats_v1',
+        THEME: 'ur_theme',
+        GLOBAL_SYS: 'ur_global_system'
+      };
+
+      // App state
+      let state = {
+        apiKey: '',
+        model: 'deepseek/deepseek-r1:free',
+        chats: [],
+        currentChatId: null,
+        theme: 'light',
+        globalSystem: ''
+      };
+
+      // Initialize app
+      function init() {
+        try {
+          // Load from localStorage
+          const storedKey = localStorage.getItem(STORAGE_KEYS.API_KEY);
+          const storedModel = localStorage.getItem(STORAGE_KEYS.MODEL);
+          const storedChats = safeParse(localStorage.getItem(STORAGE_KEYS.CHATS), []);
+          const storedTheme = localStorage.getItem(STORAGE_KEYS.THEME);
+          const storedGlobalSys = localStorage.getItem(STORAGE_KEYS.GLOBAL_SYS);
+
+          if (storedKey) state.apiKey = storedKey;
+          if (storedModel) state.model = storedModel;
+          if (Array.isArray(storedChats)) state.chats = storedChats;
+          if (storedTheme) state.theme = storedTheme;
+          if (storedGlobalSys) state.globalSystem = storedGlobalSys;
+
+          // Apply theme
+          applyTheme(state.theme);
+
+          // UI seeds
+          apiKeyInput.value = state.apiKey || '';
+          modelInput.value = state.model;
+          modelLabel.textContent = state.model;
+          settingsGlobalPrompt.value = state.globalSystem || '';
+
+          // If no chats, create a default
+          if (!state.chats || state.chats.length === 0) {
+            const c = createEmptyChat();
+            state.chats.push(c);
+            state.currentChatId = c.id;
+            persistChats();
+          } else {
+            // choose last used or first
+            state.currentChatId = state.chats[0].id;
+          }
+
+          renderChats();
+          renderCurrentChat();
+
+          attachEventHandlers();
+        } catch (err) {
+          console.error('Init error', err);
+        } finally {
+          // hide loader & show app
+          loadingEl.style.display = 'none';
+          appEl.classList.remove('hidden');
+        }
+      }
+
+      // Utilities
+      function uid(prefix = '') {
+        return prefix + Math.random().toString(36).slice(2, 9);
+      }
+
+      function nowISO() {
+        return new Date().toISOString();
+      }
+
+      function persist() {
+        try {
+          localStorage.setItem(STORAGE_KEYS.API_KEY, state.apiKey || '');
+          localStorage.setItem(STORAGE_KEYS.MODEL, state.model || '');
+          localStorage.setItem(STORAGE_KEYS.CHATS, JSON.stringify(state.chats || []));
+          localStorage.setItem(STORAGE_KEYS.THEME, state.theme || 'light');
+          localStorage.setItem(STORAGE_KEYS.GLOBAL_SYS, state.globalSystem || '');
+        } catch (e) {
+          console.warn('Persist failed', e);
+        }
+      }
+
+      function persistChats() {
+        try {
+          localStorage.setItem(STORAGE_KEYS.CHATS, JSON.stringify(state.chats || []));
+        } catch (e) {
+          console.warn('persistChats failed', e);
+        }
+      }
+
+      function createEmptyChat() {
+        return {
+          id: uid('chat_'),
+          title: 'New Chat',
+          createdAt: nowISO(),
+          systemPrompt: state.globalSystem || '',
+          messages: []
+        };
+      }
+
+      function findChat(id) {
+        return state.chats.find(c => c.id === id);
+      }
+
+      function setCurrentChat(id) {
+        if (!id) return;
+        state.currentChatId = id;
+        renderChats();
+        renderCurrentChat();
+        persistChats();
+      }
+
+      // Rendering functions
+      function renderChats() {
+        // Clear lists
+        chatsList.innerHTML = '';
+        mobileChatsList.innerHTML = '';
+
+        state.chats.forEach(chat => {
+          const node = chatItemTemplate.content.cloneNode(true);
+          const wrapper = node.querySelector('div');
+          const titleEl = wrapper.querySelector('div.text-sm');
+          const subEl = wrapper.querySelector('div.text-xs');
+          titleEl.textContent = chat.title || 'Untitled';
+          subEl.textContent = chat.messages.length > 0 ? (chat.messages[chat.messages.length-1].content.slice(0, 60) + (chat.messages[chat.messages.length-1].content.length > 60 ? '…' : '')) : (chat.systemPrompt ? 'System prompt set' : 'No messages');
+          if (chat.id === state.currentChatId) {
+            wrapper.classList.add('bg-gray-100', 'dark:bg-[#071a2b]');
+          }
+          wrapper.addEventListener('click', () => setCurrentChat(chat.id));
+          // context menu for rename/delete
+          wrapper.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            openRenameModal(chat.id);
+          });
+
+          chatsList.appendChild(wrapper);
+
+          // mobile list entry
+          const mNode = node.cloneNode(true);
+          const mWrap = mNode.querySelector('div');
+          mWrap.addEventListener('click', () => {
+            setCurrentChat(chat.id);
+            closeMobileSidebar();
+          });
+          mobileChatsList.appendChild(mWrap);
+        });
+      }
+
+      function clearMessages() {
+        messagesWrapper.innerHTML = '';
+      }
+
+      function renderCurrentChat() {
+        const chat = findChat(state.currentChatId);
+        if (!chat) return;
+        chatTitle.textContent = chat.title || 'New Chat';
+        sysPreview.textContent = chat.systemPrompt ? (chat.systemPrompt.length > 60 ? chat.systemPrompt.slice(0, 60) + '…' : chat.systemPrompt) : (state.globalSystem ? '(global)' : '—');
+        // render messages
+        clearMessages();
+        chat.messages.forEach((m, idx) => {
+          appendMessageToDOM(m, false, idx);
+        });
+        // scroll to bottom
+        setTimeout(() => { messagesWrapper.scrollTop = messagesWrapper.scrollHeight; }, 50);
+      }
+
+      // Append a message to DOM. If 'isStreaming' true, returns element to update.
+      function appendMessageToDOM(message, isStreaming = false, indexHint = null) {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'w-full flex';
+        if (message.role === 'user') {
+          wrapper.classList.add('justify-end');
+        } else {
+          wrapper.classList.add('justify-start');
+        }
+        const outer = document.createElement('div');
+        outer.className = 'max-w-[85%] break-words';
+        const inner = document.createElement('div');
+        inner.className = 'text-sm whitespace-pre-wrap';
+        // apply styling card
+        if (message.role === 'user') {
+          inner.classList.add('bg-sky-600', 'text-white', 'p-3', 'rounded-lg');
+     
